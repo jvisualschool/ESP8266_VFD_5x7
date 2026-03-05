@@ -1,0 +1,24 @@
+# Arduino/ESP8266 Build Artifacts
+build/
+bin/
+*.elf
+*.hex
+*.bin
+*.map
+
+# OS specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Secrets (Recommended approach)
+secrets.h
+arduino_secrets.h
+.env
+
+# Tool Specific
+.cache_ggshield

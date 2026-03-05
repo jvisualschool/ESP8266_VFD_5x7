@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LGL VFD STUDIO - Real Dot Matrix Simulator</title>
+    <style>
+        :root {
+            --vfd-cyan: #00f2ff;
+            /* 실제 형광체 색상 */
+            --vfd-glow: rgba(0, 242, 255, 0.6);
+            --vfd-off: #121818;
+            --bg-color: #030303;
+            --oled-blue: #008cff;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: white;
+            font-family: 'Inter', -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .device-panel {
+            background: #111115;
+            padding: 60px;
+            border-radius: 40px;
+            box-shadow: 0 60px 120px rgba(0, 0, 0, 0.9);
+            border: 2px solid #222;
+        }
+
+        /* VFD Glass Tube Style */
+        .vfd-glass {
+            background: #000;
+            padding: 40px 60px;
+            border-radius: 4px;
+            border: 12px solid #1a1a1c;
+            box-shadow: inset 0 0 100px rgba(0, 0, 0, 1);
+            position: relative;
+            display: flex;
+            gap: 14px;
+            /* Character spacing */
+        }
+
+        /* Ambient filaments (Horizontal lines from photo) */
+        .vfd-filaments {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: repeating-linear-gradient(transparent,
+                    transparent 14.5px,
+                    rgba(255, 230, 200, 0.04) 15px,
+                    transparent 15.5px);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* 5x7 Character Group (Each char is a grid) */
+        .vfd-char {
+            display: grid;
+            grid-template-columns: repeat(5, 10px);
+            grid-template-rows: repeat(7, 12px);
+            gap: 3px;
+            transition: opacity 0.5s ease-in-out;
+            position: relative;
+        }
+
+        /* Individual Phosphor Dot */
+        .vfd-dot {
+            width: 10px;
+            height: 12px;
+            background-color: var(--vfd-off);
+            border-radius: 1px;
+            position: relative;
+            box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.8);
+            transition: all 0.1s;
+        }
+
+        /* Glowing DOT (ON State) */
+        .vfd-dot.on {
+            background-color: var(--vfd-cyan);
+            box-shadow:
+                0 0 12px var(--vfd-glow),
+                0 0 25px rgba(0, 242, 255, 0.3),
+                inset 0 0 4px rgba(255, 255, 255, 0.4);
+            filter: blur(0.3px);
+        }
+
+        /* Mesh Overlay for lit dots (Honeycomb detail from photo) */
+        .vfd-dot.on::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: radial-gradient(rgba(0, 0, 0, 0.5) 30%, transparent 40%);
+            background-size: 2px 2.5px;
+            background-repeat: repeat;
+            opacity: 0.8;
+            pointer-events: none;
+        }
+
+        /* OLED Box */
+        .oled-glass {
+            background: #000;
+            width: 330px;
+            margin-top: 50px;
+            padding: 20px;
+            border-radius: 4px;
+            border: 3px solid #333;
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--oled-blue);
+            align-self: center;
+            box-shadow: 0 0 15px rgba(0, 140, 255, 0.15);
+        }
+
+        .label {
+            color: #555;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            margin-bottom: 15px;
+            display: block;
+            font-weight: 700;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div style="margin-bottom: 40px; text-align: center;">
+        <h2 style="margin: 0; font-weight: 700; letter-spacing: 8px; color: #fff;">LGL VFD STUDIO</h2>
+        <p style="color: #666; font-size: 13px;">AUTHENTIC 16×1 DOT-MATRIX PIXEL ENGINE</p>
+    </div>
+
+    <div class="device-panel">
+        <div>
+            <span class="label">IV-18 TUBE 5×7 PIXEL SIMULATION</span>
+            <div class="vfd-glass" id="vfd-container">
+                <div class="vfd-filaments"></div>
+                <!-- JS will generate 16 chars * 35 dots here -->
+            </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; align-items: center;">
+            <div class="oled-glass">
+                <div
+                    style="display: flex; justify-content: space-between; font-size: 12px; border-bottom: 1px solid var(--oled-blue); padding-bottom: 6px; margin-bottom: 12px;">
+                    <span id="oled-time">00:00:00</span>
+                    <span>RSSI: -64dBm</span>
+                </div>
+                <div id="oled-body" style="font-size: 11px; line-height: 1.8;">
+                    SYSTEM INITIALIZED...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 5x7 Hardware Bitmap Font Definitions ---
+        const vfdFont = {
+            'A': [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+            'B': [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+            'C': [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+            'D': [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
+            'E': [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+            'F': [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+            'H': [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+            'L': [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+            'M': [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+            'O': [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+            'S': [0x0E, 0x11, 0x10, 0x0E, 0x01, 0x11, 0x0E],
+            'T': [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+            'U': [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+            'W': [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+            '1': [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+            '2': [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+            '3': [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+            '4': [0x11, 0x11, 0x11, 0x1F, 0x01, 0x01, 0x01],
+            '5': [0x1F, 0x10, 0x10, 0x1E, 0x01, 0x01, 0x1E],
+            '6': [0x0E, 0x11, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+            '7': [0x1F, 0x01, 0x01, 0x02, 0x04, 0x04, 0x04],
+            '8': [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+            '9': [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x11, 0x0E],
+            '0': [0x0E, 0x11, 0x15, 0x15, 0x11, 0x11, 0x0E],
+            ':': [0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00],
+            '.': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04],
+            ' ': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        };
+
+        const container = document.getElementById('vfd-container');
+        const charContainers = [];
+
+        // Build 16 character blocks with 35 dots each
+        for (let i = 0; i < 16; i++) {
+            const charDiv = document.createElement('div');
+            charDiv.className = 'vfd-char';
+            const dots = [];
+            for (let d = 0; d < 35; d++) {
+                const dot = document.createElement('div');
+                dot.className = 'vfd-dot';
+                charDiv.appendChild(dot);
+                dots.push(dot);
+            }
+            container.appendChild(charDiv);
+            charContainers.push({ el: charDiv, dots: dots });
+        }
+
+        function setChar(idx, char) {
+            const upperChar = char.toUpperCase();
+            const pattern = vfdFont[upperChar] || vfdFont[' '];
+            const dots = charContainers[idx].dots;
+
+            for (let r = 0; r < 7; r++) {
+                const rowBits = pattern[r];
+                for (let c = 0; c < 5; c++) {
+                    const dotIdx = r * 5 + c;
+                    // Bitmask check (5-bit width font)
+                    if (rowBits & (1 << (4 - c))) {
+                        dots[dotIdx].classList.add('on');
+                    } else {
+                        dots[dotIdx].classList.remove('on');
+                    }
+                }
+            }
+        }
+
+        function renderString(str) {
+            const padded = str.padEnd(16, ' ');
+            for (let i = 0; i < 16; i++) {
+                setChar(i, padded[i]);
+            }
+        }
+
+        const pages = [
+            { vfd: "TIME: 23:48:54", oled: "<div>[SYSTEM INFO]</div><div>MPU: ESP8266</div><div>CPU: 32-bit Xtensa</div><div>Mode: STATION</div>" },
+            { vfd: "HELLO WORLD!    ", oled: "<div>[WELCOME]</div><div>LGL VFD STUDIO</div><div>Real Px Engine</div><div>Fading active</div>" },
+            { vfd: "SEL 12.5C 45%", oled: "<div>[SEOUL WEATHER]</div><div>Temp: 12.5 C</div><div>Hum:  45 %</div><div>Wind: 2.3 m/s</div>" },
+            { vfd: "HEAP USED: 32KB ", oled: "<div>[MEMORY]</div><div>Free: 48 KB</div><div>Used: 32 KB</div><div>Flash: 4 MB</div>" }
+        ];
+
+        let pageIdx = 0;
+        function cyclePages() {
+            // Fade Out
+            charContainers.forEach(c => c.el.style.opacity = 0);
+
+            setTimeout(() => {
+                const curr = pages[pageIdx];
+                renderString(curr.vfd);
+                document.getElementById('oled-body').innerHTML = curr.oled;
+
+                // Fade In
+                charContainers.forEach(c => c.el.style.opacity = 1);
+                pageIdx = (pageIdx + 1) % pages.length;
+            }, 600);
+        }
+
+        // Live Clock
+        setInterval(() => {
+            const now = new Date();
+            const ts = now.getHours().toString().padStart(2, '0') + ":" +
+                now.getMinutes().toString().padStart(2, '0') + ":" +
+                now.getSeconds().toString().padStart(2, '0');
+            document.getElementById('oled-time').innerText = ts;
+            if (pageIdx === 1) renderString("TIME: " + ts);
+        }, 1000);
+
+        // Run
+        renderString("LGL VFD STUDIO  ");
+        setInterval(cyclePages, 4000);
+
+    </script>
+</body>
+
+</html>
